@@ -59,8 +59,26 @@ deployable entirely on free tiers (Vercel + Supabase).
 
 1. Create a free project at [supabase.com](https://supabase.com).
 2. Open the SQL editor and run `supabase/migrations/0001_initial_schema.sql`.
-   This creates all tables, RLS policies, storage buckets, triggers and seed data.
-3. In **Authentication → Providers**, ensure Email is enabled. For local development you
+   This creates all tables, RLS policies, triggers and seed data. The script is
+   idempotent — safe to re-run if anything fails partway.
+3. **Storage:** the script tries to create the buckets and storage policies too, but in
+   newer Supabase projects the SQL editor isn't allowed to modify `storage.objects`
+   (you'd see a notice like *"must be owner of table objects"*). If the script printed a
+   `Skipped storage…` notice, set storage up in the Dashboard instead:
+   1. **Storage → New bucket**, create three buckets:
+      - `meal-photos` — public
+      - `progress-photos` — private
+      - `avatars` — public
+   2. **Storage → Policies**, for each bucket add policies (target role `authenticated`):
+      - `meal-photos` — INSERT with check
+        `bucket_id = 'meal-photos' and auth.uid()::text = (storage.foldername(name))[1]`,
+        and SELECT using `bucket_id = 'meal-photos'`
+      - `progress-photos` — ALL using
+        `bucket_id = 'progress-photos' and auth.uid()::text = (storage.foldername(name))[1]`
+      - `avatars` — INSERT with check
+        `bucket_id = 'avatars' and auth.uid()::text = (storage.foldername(name))[1]`,
+        and SELECT using `bucket_id = 'avatars'`
+4. In **Authentication → Providers**, ensure Email is enabled. For local development you
    may want to disable email confirmation.
 
 ### 2. Environment

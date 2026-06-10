@@ -1,21 +1,44 @@
 -- ════════════════════════════════════════════════════════════════════════
 -- LifeScore — initial schema
--- Run in the Supabase SQL editor or via `supabase db push`.
+-- Run in the Supabase SQL editor (safe to re-run; fully idempotent).
 -- Historical data is never deleted: user-facing flows only insert/update.
+--
+-- NOTE on storage: in newer Supabase projects the SQL editor cannot create
+-- policies on storage.objects (owned by supabase_storage_admin). The storage
+-- section below tries, and if not permitted it is skipped with a NOTICE —
+-- in that case create the buckets/policies in Dashboard → Storage (steps in
+-- the README). Everything else in this script works regardless.
 -- ════════════════════════════════════════════════════════════════════════
 
 create extension if not exists "uuid-ossp";
 
 -- ── Enums ────────────────────────────────────────────────────────────────
-create type fitness_goal as enum ('lose_weight', 'maintain', 'gain_muscle', 'improve_health', 'improve_endurance');
-create type activity_level as enum ('sedentary', 'light', 'moderate', 'active', 'very_active');
-create type gender_type as enum ('male', 'female', 'other', 'prefer_not_to_say');
-create type meal_type as enum ('breakfast', 'lunch', 'dinner', 'snack');
-create type goal_metric as enum ('weight', 'body_fat', 'muscle', 'calories', 'protein', 'water', 'steps', 'workout_frequency', 'sleep');
-create type app_role as enum ('user', 'admin');
+do $$ begin
+  create type fitness_goal as enum ('lose_weight', 'maintain', 'gain_muscle', 'improve_health', 'improve_endurance');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type activity_level as enum ('sedentary', 'light', 'moderate', 'active', 'very_active');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type gender_type as enum ('male', 'female', 'other', 'prefer_not_to_say');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type meal_type as enum ('breakfast', 'lunch', 'dinner', 'snack');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type goal_metric as enum ('weight', 'body_fat', 'muscle', 'calories', 'protein', 'water', 'steps', 'workout_frequency', 'sleep');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type app_role as enum ('user', 'admin');
+exception when duplicate_object then null; end $$;
 
 -- ── Profiles (1:1 with auth.users) ───────────────────────────────────────
-create table profiles (
+create table if not exists profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   name text not null,
   email text not null,
@@ -39,7 +62,7 @@ create table profiles (
 );
 
 -- ── Daily health logs (one row per metric entry; never deleted) ──────────
-create table daily_logs (
+create table if not exists daily_logs (
   id uuid primary key default uuid_generate_v4(),
   user_id uuid not null references profiles (id) on delete cascade,
   log_date date not null default current_date,
@@ -72,20 +95,20 @@ create table daily_logs (
   notes text,
   created_at timestamptz not null default now()
 );
-create index idx_daily_logs_user_date on daily_logs (user_id, log_date desc);
+create index if not exists idx_daily_logs_user_date on daily_logs (user_id, log_date desc);
 
 -- ── Water logs ───────────────────────────────────────────────────────────
-create table water_logs (
+create table if not exists water_logs (
   id uuid primary key default uuid_generate_v4(),
   user_id uuid not null references profiles (id) on delete cascade,
   amount_ml int not null check (amount_ml > 0),
   logged_at timestamptz not null default now(),
   log_date date not null default current_date
 );
-create index idx_water_logs_user_date on water_logs (user_id, log_date desc);
+create index if not exists idx_water_logs_user_date on water_logs (user_id, log_date desc);
 
 -- ── Meals (food tracker w/ AI photo analysis) ────────────────────────────
-create table meals (
+create table if not exists meals (
   id uuid primary key default uuid_generate_v4(),
   user_id uuid not null references profiles (id) on delete cascade,
   name text not null,
@@ -105,11 +128,11 @@ create table meals (
   log_date date not null default current_date,
   created_at timestamptz not null default now()
 );
-create index idx_meals_user_date on meals (user_id, log_date desc);
-create index idx_meals_user_type on meals (user_id, meal_type);
+create index if not exists idx_meals_user_date on meals (user_id, log_date desc);
+create index if not exists idx_meals_user_type on meals (user_id, meal_type);
 
 -- ── Exercise library ─────────────────────────────────────────────────────
-create table exercises (
+create table if not exists exercises (
   id uuid primary key default uuid_generate_v4(),
   name text not null unique,
   category text not null check (category in ('chest', 'back', 'legs', 'shoulders', 'arms', 'cardio', 'core')),
@@ -118,10 +141,10 @@ create table exercises (
   created_by uuid references profiles (id) on delete set null,
   created_at timestamptz not null default now()
 );
-create index idx_exercises_category on exercises (category);
+create index if not exists idx_exercises_category on exercises (category);
 
 -- ── Workout sessions + sets ──────────────────────────────────────────────
-create table workout_sessions (
+create table if not exists workout_sessions (
   id uuid primary key default uuid_generate_v4(),
   user_id uuid not null references profiles (id) on delete cascade,
   name text not null default 'Workout',
@@ -133,9 +156,9 @@ create table workout_sessions (
   log_date date not null default current_date,
   created_at timestamptz not null default now()
 );
-create index idx_workout_sessions_user_date on workout_sessions (user_id, log_date desc);
+create index if not exists idx_workout_sessions_user_date on workout_sessions (user_id, log_date desc);
 
-create table workout_sets (
+create table if not exists workout_sets (
   id uuid primary key default uuid_generate_v4(),
   session_id uuid not null references workout_sessions (id) on delete cascade,
   user_id uuid not null references profiles (id) on delete cascade,
@@ -148,11 +171,11 @@ create table workout_sets (
   notes text,
   created_at timestamptz not null default now()
 );
-create index idx_workout_sets_session on workout_sets (session_id);
-create index idx_workout_sets_user_exercise on workout_sets (user_id, exercise_name, created_at desc);
+create index if not exists idx_workout_sets_session on workout_sets (session_id);
+create index if not exists idx_workout_sets_user_exercise on workout_sets (user_id, exercise_name, created_at desc);
 
 -- ── Goals ────────────────────────────────────────────────────────────────
-create table goals (
+create table if not exists goals (
   id uuid primary key default uuid_generate_v4(),
   user_id uuid not null references profiles (id) on delete cascade,
   metric goal_metric not null,
@@ -164,10 +187,10 @@ create table goals (
   achieved_at timestamptz,
   created_at timestamptz not null default now()
 );
-create index idx_goals_user on goals (user_id, created_at desc);
+create index if not exists idx_goals_user on goals (user_id, created_at desc);
 
 -- ── Health scores (AI-evaluated, one per user per day) ───────────────────
-create table health_scores (
+create table if not exists health_scores (
   id uuid primary key default uuid_generate_v4(),
   user_id uuid not null references profiles (id) on delete cascade,
   score_date date not null default current_date,
@@ -183,10 +206,10 @@ create table health_scores (
   created_at timestamptz not null default now(),
   unique (user_id, score_date)
 );
-create index idx_health_scores_user_date on health_scores (user_id, score_date desc);
+create index if not exists idx_health_scores_user_date on health_scores (user_id, score_date desc);
 
 -- ── Daily tasks ──────────────────────────────────────────────────────────
-create table tasks (
+create table if not exists tasks (
   id uuid primary key default uuid_generate_v4(),
   user_id uuid not null references profiles (id) on delete cascade,
   task_date date not null default current_date,
@@ -197,10 +220,10 @@ create table tasks (
   created_at timestamptz not null default now(),
   unique (user_id, task_date, title)
 );
-create index idx_tasks_user_date on tasks (user_id, task_date desc);
+create index if not exists idx_tasks_user_date on tasks (user_id, task_date desc);
 
 -- ── Habits + habit logs ──────────────────────────────────────────────────
-create table habits (
+create table if not exists habits (
   id uuid primary key default uuid_generate_v4(),
   user_id uuid not null references profiles (id) on delete cascade,
   name text not null,
@@ -209,7 +232,7 @@ create table habits (
   created_at timestamptz not null default now()
 );
 
-create table habit_logs (
+create table if not exists habit_logs (
   id uuid primary key default uuid_generate_v4(),
   habit_id uuid not null references habits (id) on delete cascade,
   user_id uuid not null references profiles (id) on delete cascade,
@@ -217,10 +240,10 @@ create table habit_logs (
   created_at timestamptz not null default now(),
   unique (habit_id, log_date)
 );
-create index idx_habit_logs_user_date on habit_logs (user_id, log_date desc);
+create index if not exists idx_habit_logs_user_date on habit_logs (user_id, log_date desc);
 
 -- ── Gamification ─────────────────────────────────────────────────────────
-create table achievements (
+create table if not exists achievements (
   id uuid primary key default uuid_generate_v4(),
   code text not null unique,
   title text not null,
@@ -229,7 +252,7 @@ create table achievements (
   xp_reward int not null default 50
 );
 
-create table user_achievements (
+create table if not exists user_achievements (
   id uuid primary key default uuid_generate_v4(),
   user_id uuid not null references profiles (id) on delete cascade,
   achievement_id uuid not null references achievements (id) on delete cascade,
@@ -237,7 +260,7 @@ create table user_achievements (
   unique (user_id, achievement_id)
 );
 
-create table user_xp (
+create table if not exists user_xp (
   user_id uuid primary key references profiles (id) on delete cascade,
   xp int not null default 0,
   level int not null default 1,
@@ -245,14 +268,14 @@ create table user_xp (
 );
 
 -- ── AI conversations (coach) ─────────────────────────────────────────────
-create table ai_conversations (
+create table if not exists ai_conversations (
   id uuid primary key default uuid_generate_v4(),
   user_id uuid not null references profiles (id) on delete cascade,
   title text not null default 'New conversation',
   created_at timestamptz not null default now()
 );
 
-create table ai_messages (
+create table if not exists ai_messages (
   id uuid primary key default uuid_generate_v4(),
   conversation_id uuid not null references ai_conversations (id) on delete cascade,
   user_id uuid not null references profiles (id) on delete cascade,
@@ -260,10 +283,10 @@ create table ai_messages (
   content text not null,
   created_at timestamptz not null default now()
 );
-create index idx_ai_messages_conversation on ai_messages (conversation_id, created_at);
+create index if not exists idx_ai_messages_conversation on ai_messages (conversation_id, created_at);
 
 -- ── Progress photos ──────────────────────────────────────────────────────
-create table progress_photos (
+create table if not exists progress_photos (
   id uuid primary key default uuid_generate_v4(),
   user_id uuid not null references profiles (id) on delete cascade,
   image_url text not null,
@@ -272,10 +295,10 @@ create table progress_photos (
   taken_at date not null default current_date,
   created_at timestamptz not null default now()
 );
-create index idx_progress_photos_user on progress_photos (user_id, taken_at desc);
+create index if not exists idx_progress_photos_user on progress_photos (user_id, taken_at desc);
 
 -- ── Reports ──────────────────────────────────────────────────────────────
-create table reports (
+create table if not exists reports (
   id uuid primary key default uuid_generate_v4(),
   user_id uuid not null references profiles (id) on delete cascade,
   report_type text not null check (report_type in ('weekly', 'monthly')),
@@ -286,7 +309,7 @@ create table reports (
 );
 
 -- ── Notifications ────────────────────────────────────────────────────────
-create table notifications (
+create table if not exists notifications (
   id uuid primary key default uuid_generate_v4(),
   user_id uuid not null references profiles (id) on delete cascade,
   title text not null,
@@ -295,10 +318,10 @@ create table notifications (
   read boolean not null default false,
   created_at timestamptz not null default now()
 );
-create index idx_notifications_user on notifications (user_id, created_at desc);
+create index if not exists idx_notifications_user on notifications (user_id, created_at desc);
 
 -- ── Admin logs ───────────────────────────────────────────────────────────
-create table admin_logs (
+create table if not exists admin_logs (
   id uuid primary key default uuid_generate_v4(),
   admin_id uuid not null references profiles (id) on delete cascade,
   action text not null,
@@ -331,6 +354,9 @@ alter table reports enable row level security;
 alter table notifications enable row level security;
 alter table admin_logs enable row level security;
 
+drop policy if exists "own profile read" on profiles;
+drop policy if exists "own profile insert" on profiles;
+drop policy if exists "own profile update" on profiles;
 create policy "own profile read" on profiles for select using (auth.uid() = id);
 create policy "own profile insert" on profiles for insert with check (auth.uid() = id);
 create policy "own profile update" on profiles for update using (auth.uid() = id);
@@ -347,47 +373,41 @@ begin
     'progress_photos', 'reports', 'notifications'
   ]
   loop
+    execute format('drop policy if exists "own rows select" on %I', t);
+    execute format('drop policy if exists "own rows insert" on %I', t);
+    execute format('drop policy if exists "own rows update" on %I', t);
     execute format('create policy "own rows select" on %I for select using (auth.uid() = user_id)', t);
     execute format('create policy "own rows insert" on %I for insert with check (auth.uid() = user_id)', t);
     execute format('create policy "own rows update" on %I for update using (auth.uid() = user_id)', t);
   end loop;
 end $$;
 
+drop policy if exists "own xp select" on user_xp;
+drop policy if exists "own xp insert" on user_xp;
+drop policy if exists "own xp update" on user_xp;
 create policy "own xp select" on user_xp for select using (auth.uid() = user_id);
 create policy "own xp insert" on user_xp for insert with check (auth.uid() = user_id);
 create policy "own xp update" on user_xp for update using (auth.uid() = user_id);
 
+-- Habit logs may be removed by their owner (unticking a habit for today)
+drop policy if exists "own rows delete" on habit_logs;
+create policy "own rows delete" on habit_logs for delete using (auth.uid() = user_id);
+
 -- Exercise library: everyone reads, users manage their own custom entries
+drop policy if exists "exercises read" on exercises;
+drop policy if exists "exercises insert custom" on exercises;
 create policy "exercises read" on exercises for select using (true);
 create policy "exercises insert custom" on exercises for insert with check (is_custom and created_by = auth.uid());
 
 -- Achievements catalog is public-read
+drop policy if exists "achievements read" on achievements;
 create policy "achievements read" on achievements for select using (true);
 
 -- Admin logs: admins only
+drop policy if exists "admin logs" on admin_logs;
 create policy "admin logs" on admin_logs for all using (
   exists (select 1 from profiles where id = auth.uid() and role = 'admin')
 );
-
--- ════════════════════════════════════════════════════════════════════════
--- Storage buckets (meal photos, progress photos, avatars)
--- ════════════════════════════════════════════════════════════════════════
-insert into storage.buckets (id, name, public) values
-  ('meal-photos', 'meal-photos', true),
-  ('progress-photos', 'progress-photos', false),
-  ('avatars', 'avatars', true)
-on conflict (id) do nothing;
-
-create policy "meal photos user write" on storage.objects for insert
-  with check (bucket_id = 'meal-photos' and auth.uid()::text = (storage.foldername(name))[1]);
-create policy "meal photos public read" on storage.objects for select
-  using (bucket_id = 'meal-photos');
-create policy "progress photos user all" on storage.objects for all
-  using (bucket_id = 'progress-photos' and auth.uid()::text = (storage.foldername(name))[1]);
-create policy "avatars user write" on storage.objects for insert
-  with check (bucket_id = 'avatars' and auth.uid()::text = (storage.foldername(name))[1]);
-create policy "avatars public read" on storage.objects for select
-  using (bucket_id = 'avatars');
 
 -- ════════════════════════════════════════════════════════════════════════
 -- Triggers
@@ -401,12 +421,15 @@ security definer set search_path = public
 as $$
 begin
   insert into public.profiles (id, name, email)
-  values (new.id, coalesce(new.raw_user_meta_data ->> 'name', 'New User'), new.email);
-  insert into public.user_xp (user_id) values (new.id);
+  values (new.id, coalesce(new.raw_user_meta_data ->> 'name', 'New User'), new.email)
+  on conflict (id) do nothing;
+  insert into public.user_xp (user_id) values (new.id)
+  on conflict (user_id) do nothing;
   return new;
 end;
 $$;
 
+drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function handle_new_user();
@@ -419,6 +442,7 @@ begin
   return new;
 end;
 $$;
+drop trigger if exists profiles_touch on profiles;
 create trigger profiles_touch before update on profiles
   for each row execute function touch_updated_at();
 
@@ -446,3 +470,42 @@ insert into achievements (code, title, description, icon, xp_reward) values
   ('hydration_hero', 'Hydration Hero', 'Hit your water goal 14 days in a row', '💧', 200),
   ('weight_milestone', 'Transformation', 'Reach your target weight', '🎯', 1000)
 on conflict (code) do nothing;
+
+-- ════════════════════════════════════════════════════════════════════════
+-- Storage buckets + policies (best-effort)
+-- The SQL editor role may not be allowed to touch storage tables in newer
+-- projects. If this block raises a NOTICE about being skipped, create the
+-- buckets and policies in Dashboard → Storage instead (see README).
+-- ════════════════════════════════════════════════════════════════════════
+do $$
+begin
+  insert into storage.buckets (id, name, public) values
+    ('meal-photos', 'meal-photos', true),
+    ('progress-photos', 'progress-photos', false),
+    ('avatars', 'avatars', true)
+  on conflict (id) do nothing;
+exception when others then
+  raise notice 'Skipped bucket creation (%). Create buckets meal-photos (public), progress-photos (private), avatars (public) in Dashboard -> Storage.', sqlerrm;
+end $$;
+
+do $$
+begin
+  execute 'drop policy if exists "meal photos user write" on storage.objects';
+  execute 'drop policy if exists "meal photos public read" on storage.objects';
+  execute 'drop policy if exists "progress photos user all" on storage.objects';
+  execute 'drop policy if exists "avatars user write" on storage.objects';
+  execute 'drop policy if exists "avatars public read" on storage.objects';
+
+  execute 'create policy "meal photos user write" on storage.objects for insert
+    with check (bucket_id = ''meal-photos'' and auth.uid()::text = (storage.foldername(name))[1])';
+  execute 'create policy "meal photos public read" on storage.objects for select
+    using (bucket_id = ''meal-photos'')';
+  execute 'create policy "progress photos user all" on storage.objects for all
+    using (bucket_id = ''progress-photos'' and auth.uid()::text = (storage.foldername(name))[1])';
+  execute 'create policy "avatars user write" on storage.objects for insert
+    with check (bucket_id = ''avatars'' and auth.uid()::text = (storage.foldername(name))[1])';
+  execute 'create policy "avatars public read" on storage.objects for select
+    using (bucket_id = ''avatars'')';
+exception when others then
+  raise notice 'Skipped storage policies (%). Create them in Dashboard -> Storage -> Policies (see README).', sqlerrm;
+end $$;
